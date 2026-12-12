@@ -1,0 +1,155 @@
+<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>أراضي الحرب</title><script src="/socket.io/socket.io.js"></script>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#0a1a2a;color:#eee;font-family:system-ui,Tahoma,sans-serif;overflow:hidden}
+#cv{position:fixed;inset:0;touch-action:none}.box{background:#101c2bee;border:1px solid #2e4a66;border-radius:12px;padding:10px}
+#lobby{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:radial-gradient(#1d4468,#07101a);overflow:auto}
+#lobby .box{width:min(94vw,440px);display:flex;flex-direction:column;gap:10px;padding:14px}h1{margin:0;text-align:center;color:#ffd878}
+input,button,select{font:inherit;padding:9px;border-radius:8px;border:1px solid #3d5f80;background:#1a2f45;color:#fff}
+button{cursor:pointer}button:active{transform:scale(.97)}button.on{background:#9a7414;border-color:#ffd878}button:disabled{opacity:.4}
+.row{display:flex;gap:6px;flex-wrap:wrap;align-items:center}.sw{width:28px;height:28px;border-radius:50%;cursor:pointer;border:3px solid transparent}.sw.on{border-color:#fff}
+#top{position:fixed;top:6px;left:6px;right:6px;display:flex;gap:6px;justify-content:space-between;flex-wrap:wrap;pointer-events:none}
+#top .box{pointer-events:auto;padding:6px 10px;font-size:14px}#money{font-size:18px;font-weight:bold;color:#7dff9a}
+#bot{position:fixed;bottom:6px;left:6px;right:6px;display:flex;flex-direction:column;gap:4px;align-items:center}
+#hint{background:#000b;padding:4px 12px;border-radius:14px;font-size:13px;text-align:center;max-width:96vw}
+#bar{display:flex;gap:8px;flex-wrap:wrap;justify-content:center;max-width:100%}
+.grp{display:flex;gap:4px;flex-wrap:wrap;justify-content:center;border:1px solid #2e4a66;border-radius:10px;padding:3px;background:#0b1624cc}
+.grp>i{font-style:normal;font-size:10px;opacity:.7;width:100%;text-align:center}
+.grp button{padding:5px 8px;font-size:13px;display:flex;flex-direction:column;align-items:center;line-height:1.2;min-width:58px}
+.grp button small{opacity:.8;font-size:11px;color:#ffe08a}
+#toast{position:fixed;top:60px;left:50%;transform:translateX(-50%);background:#000c;padding:6px 14px;border-radius:20px;display:none;z-index:9}
+.pl{display:flex;align-items:center;gap:6px;font-size:13px}.dot{width:12px;height:12px;border-radius:50%}small{opacity:.75}
+@media(max-width:700px){#top .box{font-size:12px;padding:4px 7px}.grp button{min-width:50px;padding:4px 5px;font-size:12px}}
+</style></head><body>
+<canvas id="cv"></canvas>
+<div id="lobby"><div class="box"><h1>🌍 أراضي الحرب</h1>
+<div id="s1" style="display:flex;flex-direction:column;gap:10px"><input id="nm" placeholder="اسمك" maxlength="14">
+<div class="row" id="sws"></div><button id="mk">إنشاء غرفة جديدة</button>
+<div class="row"><input id="cd" placeholder="كود الغرفة" style="flex:1;text-transform:uppercase"><button id="jn">انضمام</button></div></div>
+<div id="s2" style="display:none;flex-direction:column;gap:10px"><div>كود الغرفة: <b id="rc" style="font-size:24px;letter-spacing:3px"></b> <button id="cp">نسخ الرابط</button></div>
+<div id="pls"></div>
+<div class="box" style="background:#16283b"><b>🏳️ اختر دولتك وعاصمتك</b>
+<select id="ct" style="width:100%;margin:6px 0"></select><div class="row"><input id="cap" placeholder="اسم العاصمة" style="flex:1" maxlength="16"><button id="pk">تأكيد</button></div></div>
+<div class="row"><button id="rd">جاهز ✔</button><button id="st">ابدأ المباراة</button></div></div></div></div>
+<div id="top" style="display:none"><div class="box" id="ph"></div><div class="box"><div id="money"></div><small id="inc"></small></div><div class="box" id="sc"></div></div>
+<div id="toast"></div>
+<div id="bot" style="display:none"><div id="hint"></div><div id="bar"></div></div>
+<script>
+const COLORS=['#e03b3b','#3b82e0','#3bb85a','#e8a21a','#a64be0','#17b5b5'];
+const s=io(),$=id=>document.getElementById(id);let WD=null,S=null,sel=null,mode='sel',stance='adv',cam={x:0,y:0,z:16},inited=false,fxs=[],info='';
+const fm=n=>n>=1e6?+(n/1e6).toFixed(2)+'M':n>=1e3?+(n/1e3).toFixed(1)+'K':Math.floor(n);
+let col=COLORS[0];$('sws').innerHTML=COLORS.map(c=>`<div class="sw" style="background:${c}" data-c="${c}"></div>`).join('');
+const pickC=c=>{col=c;document.querySelectorAll('.sw').forEach(e=>e.classList.toggle('on',e.dataset.c===c))};pickC(col);
+document.querySelectorAll('.sw').forEach(e=>e.onclick=()=>pickC(e.dataset.c));
+const q=new URLSearchParams(location.search).get('room');if(q)$('cd').value=q;
+const enter=r=>{if(r.err)return toast(r.err);$('s1').style.display='none';$('s2').style.display='flex';$('rc').textContent=r.code;history.replaceState(0,'','?room='+r.code)};
+$('mk').onclick=()=>s.emit('create',{name:$('nm').value,color:col},enter);
+$('jn').onclick=()=>s.emit('join',{code:$('cd').value,name:$('nm').value,color:col},enter);
+$('cp').onclick=()=>{navigator.clipboard&&navigator.clipboard.writeText(location.href);toast('تم نسخ الرابط')};
+$('rd').onclick=()=>s.emit('ready');$('st').onclick=()=>s.emit('start');
+$('pk').onclick=()=>s.emit('pick',{c:+$('ct').value,cap:$('cap').value});
+$('ct').onchange=()=>{$('cap').value=WD.countries[+$('ct').value].cap;s.emit('pick',{c:+$('ct').value,cap:$('cap').value})};
+function toast(m){const t=$('toast');t.textContent=m;t.style.display='block';clearTimeout(t.h);t.h=setTimeout(()=>t.style.display='none',2400)}
+s.on('msg',toast);
+s.on('world',w=>{WD=w;const n=w.countries.length,sx=Array(n).fill(0),sy=Array(n).fill(0),c=Array(n).fill(0);
+ w.C.forEach((q,i)=>{if(q>=0){sx[q]+=i%w.W;sy[q]+=Math.floor(i/w.W);c[q]++}});
+ w.cent=sx.map((v,q)=>c[q]?[v/c[q],sy[q]/c[q]]:null);
+ $('ct').innerHTML=w.countries.map((x,i)=>`<option value="${i}">${x.n} — ${x.cap}</option>`).join('');buildBar()});
+s.on('fx',e=>{e.t0=performance.now();fxs.push(e)});
+s.on('state',d=>{S=d;const n=WD.W*WD.H;S.O=Array(n).fill(-1);S.B=Array(n).fill('');S.N=Array(n).fill(0);S.F=Array(n).fill(0);
+ for(const[i,o,b,nn,f]of d.d){S.O[i]=o;S.B[i]=b;S.N[i]=nn;S.F[i]=f}
+ if(d.phase==='lobby'){$('pls').innerHTML=d.players.map((p,i)=>`<div class="pl"><span class="dot" style="background:${p.color}"></span>${p.name}${i==0?' 👑':''} — ${WD.countries[p.c].n} (${p.cap}) ${p.ready?'✔':''}</div>`).join('');
+  const me=d.players[d.me],taken=d.players.map(p=>p.c);document.querySelectorAll('#ct option').forEach(o=>o.disabled=taken.includes(+o.value)&&+o.value!==me.c);
+  if(document.activeElement!==$('ct'))$('ct').value=me.c;if(document.activeElement!==$('cap'))$('cap').value=me.cap;return}
+ $('lobby').style.display='none';$('top').style.display='flex';$('bot').style.display='flex';
+ if(!inited){inited=true;const[cx,cy]=WD.countries[d.players[d.me].c].cell;cam.x=(cx+.5)*cam.z-innerWidth/2;cam.y=(cy+.5)*cam.z-innerHeight/2;setMode('sel')}
+ const m=d.players[d.me],mm=Math.floor(d.time/60),ss=String(d.time%60).padStart(2,'0');
+ $('ph').innerHTML=d.phase==='expand'?`🌱 التوسع والبناء — ${mm}:${ss} ${d.me==0?'<button onclick="s.emit(\'skip\')">تخطي ⏭</button>':''}`:d.phase==='war'?`🔥 الحرب الشاملة — ${mm}:${ss}`:`🏆 فاز: ${d.players[d.winner].name}`;
+ $('money').textContent='💰 '+fm(m.m)+'$';$('inc').textContent='الدخل: +'+fm(m.inc)+'$/ث';
+ let land=0,own=Array(d.players.length).fill(0);WD.T.forEach((t,i)=>{if(t!==3){land++;if(S.O[i]>=0)own[S.O[i]]++}});
+ $('sc').innerHTML=d.players.map((p,i)=>`<div class="pl" style="${p.alive?'':'opacity:.4;text-decoration:line-through'}"><span class="dot" style="background:${p.color}"></span>${p.name}: ${Math.round(own[i]/land*100)}%</div>`).join('');
+ refreshBar()});
+// ===== الشريط السفلي =====
+let BTN=[];
+function buildBar(){const c=WD.cfg;const G=(t,a)=>`<div class="grp"><i>${t}</i>${a.map(([m,l,p])=>`<button data-k="${m}"><b>${l}</b>${p?`<small>${p}</small>`:''}</button>`).join('')}</div>`;
+ $('bar').innerHTML=G('تحريك وتكتيك',[['sel','👆 تحريك'],['s:adv','⚔ تقدم'],['s:flank','↩ التفاف'],['s:raid','🏴 غارة'],['s:siege','🧱 حصار'],['a:fort','🛡 تحصين']])
+ +G('اقتصاد وبناء',[['claim','🚩 استيلاء','$'+fm(c.CLAIM)],['city','🏙 مدينة','$'+fm(c.CITY)],['mine','⛏ منجم ذهب','$'+fm(c.MINE)],['tower','🗼 برج','$'+fm(c.TOWER)],['a:train','🪖 تدريب','$'+fm(c.TRAIN)]])
+ +G('أسلحة (الحرب فقط)',[['missile','🚀 صاروخ','$'+fm(c.MISSILE)],['nuke','☢️ نووي','$'+fm(c.NUKE)]]);
+ $('bar').onclick=e=>{const b=e.target.closest('button');if(!b)return;const k=b.dataset.k;
+  if(k.startsWith('s:')){stance=k.slice(2);return setMode(mode)}
+  if(k.startsWith('a:')){if(sel)s.emit('act',{type:k.slice(2),x:sel[0],y:sel[1]});else toast('اختر أرضاً لك أولاً');return}
+  setMode(k)}}
+const HINT={sel:'اضغط أرضك لتحديدها، ثم أرضاً مجاورة لتحريك الجنود أو الهجوم',claim:'اضغط أرضاً محايدة قريبة منك للاستيلاء عليها',city:'اضغط أرضاً تملكها لبناء مدينة (جنود أكثر وهجوم أقوى ومدى أوسع)',
+ mine:'اضغط أرضاً تملكها لبناء منجم ذهب (دخل أكبر)',tower:'اضغط أرضاً تملكها لبناء برج دفاعي',missile:'🚀 اضغط هدف العدو لإطلاق صاروخ',nuke:'☢️ اضغط الهدف لإطلاق ضربة نووية مدمرة'};
+const SN={adv:'تقدم',flank:'التفاف',raid:'غارة',siege:'حصار'};
+function setMode(m){mode=m;refreshBar()}
+function refreshBar(){const me=S&&S.players[S.me];document.querySelectorAll('#bar button').forEach(b=>{const k=b.dataset.k;b.classList.toggle('on',k===mode||k==='s:'+stance);
+  if(me&&k==='missile'){b.querySelector('b').textContent=me.cdm?`🚀 ${me.cdm}ث`:'🚀 صاروخ'}if(me&&k==='nuke'){b.querySelector('b').textContent=me.cdn?`☢️ ${me.cdn}ث`:'☢️ نووي'}});
+ $('hint').textContent=(info?info+' • ':'')+(HINT[mode]||'')+(mode==='sel'?` • الأسلوب: ${SN[stance]}`:'')}
+// ===== الكاميرا والإدخال =====
+const cv=$('cv'),ctx=cv.getContext('2d');function rs(){cv.width=innerWidth;cv.height=innerHeight}rs();onresize=rs;
+const zoomAt=(cx,cy,n)=>{n=Math.min(50,Math.max(6,n));const z=cam.z;cam.x=(cam.x+cx)/z*n-cx;cam.y=(cam.y+cy)/z*n-cy;cam.z=n};
+let drag=null;const ptr={};let pd=0;
+cv.onpointerdown=e=>{ptr[e.pointerId]=e;drag={x:e.clientX,y:e.clientY,cx:cam.x,cy:cam.y,m:0};pd=0};
+cv.onpointermove=e=>{if(!ptr[e.pointerId])return;ptr[e.pointerId]=e;const ids=Object.keys(ptr);
+ if(ids.length==2){const a=ptr[ids[0]],b=ptr[ids[1]],d=Math.hypot(a.clientX-b.clientX,a.clientY-b.clientY);if(pd)zoomAt((a.clientX+b.clientX)/2,(a.clientY+b.clientY)/2,cam.z*d/pd);pd=d;if(drag)drag.m=99;return}
+ if(!drag)return;const dx=e.clientX-drag.x,dy=e.clientY-drag.y;drag.m=Math.max(drag.m,Math.abs(dx)+Math.abs(dy));cam.x=drag.cx-dx;cam.y=drag.cy-dy};
+cv.onpointerup=cv.onpointercancel=e=>{delete ptr[e.pointerId];if(drag&&drag.m<8&&!Object.keys(ptr).length)click(e.clientX,e.clientY);if(!Object.keys(ptr).length)drag=null;pd=0};
+cv.onwheel=e=>zoomAt(e.clientX,e.clientY,cam.z*(e.deltaY<0?1.1:.9));
+function click(px,py){if(!S||S.phase==='lobby'||!WD)return;const x=Math.floor((px+cam.x)/cam.z),y=Math.floor((py+cam.y)/cam.z);
+ if(x<0||y<0||x>=WD.W||y>=WD.H)return;const i=y*WD.W+x,o=S.O[i],cn=WD.C[i]>=0?WD.countries[WD.C[i]].n:(WD.T[i]===3?'محيط':'أرض');
+ info=cn+(o>=0?' — '+S.players[o].name:'')+(S.N[i]?' — 🪖'+S.N[i]:'');
+ if(mode==='claim')s.emit('act',{type:'claim',x,y});
+ else if(['city','mine','tower'].includes(mode))s.emit('act',{type:'build',b:mode,x,y});
+ else if(mode==='missile'||mode==='nuke'){s.emit('act',{type:mode,x,y});mode='sel'}
+ else{const d=sel?Math.abs(sel[0]-x)+Math.abs(sel[1]-y):0;
+  if(sel&&d>0&&d<=2&&(d===1||o!==S.me))s.emit('act',{type:'move',x:sel[0],y:sel[1],tx:x,ty:y,s:stance}),sel=null;
+  else if(o===S.me)sel=[x,y];else sel=null}
+ refreshBar()}
+// ===== الرسم =====
+const hs=(x,y,k=0)=>{let h=(x*73856093^y*19349663^k*83492791)>>>0;h=(h^h>>>13)*1274126177>>>0;return(h%1000)/1000};
+function draw(t){requestAnimationFrame(draw);if(!S||S.phase==='lobby'||!WD)return;
+ const z=cam.z,{W,H,T,C}=WD,{O,B,N,F,players}=S;fxs=fxs.filter(f=>t-f.t0<(f.t==='b'?700:(f.t==='m'?1100:1600)+(f.t==='m'?900:2400)));
+ let sx=0,sy=0;fxs.forEach(f=>{if(f.t==='n'){const u=t-f.t0-1600;if(u>0&&u<900){const a=1-u/900;sx+=(Math.random()-.5)*14*a;sy+=(Math.random()-.5)*14*a}}});
+ ctx.setTransform(1,0,0,1,sx,sy);const g=ctx.createLinearGradient(0,0,0,cv.height);g.addColorStop(0,'#0a2640');g.addColorStop(1,'#061a2c');ctx.fillStyle=g;ctx.fillRect(-20,-20,cv.width+40,cv.height+40);
+ const px=x=>x*z-cam.x,py=y=>y*z-cam.y;ctx.fillStyle='#14507c';ctx.fillRect(px(0),py(0),W*z,H*z);
+ const L=(x,y)=>x>=0&&y>=0&&x<W&&y<H&&T[y*W+x]!==3;
+ const x0=Math.max(0,Math.floor(cam.x/z)),y0=Math.max(0,Math.floor(cam.y/z)),x1=Math.min(W,Math.ceil((cam.x+cv.width)/z)),y1=Math.min(H,Math.ceil((cam.y+cv.height)/z));
+ const bw=Math.max(1,z/12);
+ for(let y=y0;y<y1;y++)for(let x=x0;x<x1;x++){const i=y*W+x,tt=T[i],X=px(x),Y=py(y),v=hs(x,y);
+  if(tt===3){if(L(x+1,y)||L(x-1,y)||L(x,y+1)||L(x,y-1)){ctx.fillStyle=`rgba(90,190,215,${.32+.1*Math.sin(t/600+x+y)})`;ctx.fillRect(X,Y,z+1,z+1)}
+   else if(v>.93){ctx.fillStyle='rgba(255,255,255,.05)';ctx.fillRect(X+z*.2,Y+z*.5+Math.sin(t/500+x)*2,z*.5,1)}continue}
+  const a=Math.abs(90-(y+.5)*180/H-0);const lat=Math.abs(90-(y+.5)*180/H);
+  if(lat>62)ctx.fillStyle=`hsl(200,22%,${84+v*8}%)`;else if(tt===2)ctx.fillStyle=`hsl(30,9%,${44+v*10}%)`;else if(tt===1)ctx.fillStyle=`hsl(112,38%,${25+v*6}%)`;
+  else if(lat>16&&lat<36&&hs(x>>1,y>>1,9)>.35)ctx.fillStyle=`hsl(40,42%,${55+v*9}%)`;else ctx.fillStyle=`hsl(${82+v*22},36%,${36+v*8}%)`;
+  ctx.fillRect(X,Y,z+1,z+1);
+  if(z>=9){if(tt===1&&lat<=62)for(let k=0;k<3;k++){const cx=X+(.2+hs(x,y,k+3)*.6)*z,cy=Y+(.25+hs(x,y,k+6)*.55)*z,r=z*.2;ctx.fillStyle='#0004';ctx.beginPath();ctx.arc(cx+r*.4,cy+r*.5,r,0,7);ctx.fill();ctx.fillStyle='#1f5a24';ctx.beginPath();ctx.arc(cx,cy,r,0,7);ctx.fill()}
+   if(tt===2&&lat<=62){ctx.fillStyle='#d9d4c8';ctx.beginPath();ctx.moveTo(X+z*.15,Y+z*.85);ctx.lineTo(X+z*.5,Y+z*.2);ctx.lineTo(X+z*.5,Y+z*.85);ctx.fill();ctx.fillStyle='#8a857a';ctx.beginPath();ctx.moveTo(X+z*.5,Y+z*.2);ctx.lineTo(X+z*.88,Y+z*.85);ctx.lineTo(X+z*.5,Y+z*.85);ctx.fill()}}
+  if(!L(x,y-1)){ctx.fillStyle='rgba(255,255,255,.35)';ctx.fillRect(X,Y,z,1)}
+  ctx.fillStyle='rgba(15,15,15,.5)';if(L(x+1,y)&&C[i+1]!==C[i])ctx.fillRect(X+z-bw/2,Y,bw,z);if(L(x,y+1)&&C[i+W]!==C[i])ctx.fillRect(X,Y+z-bw/2,z,bw);
+  const o=O[i];if(o>=0){const c=players[o].color;ctx.fillStyle=c+'55';ctx.fillRect(X,Y,z,z);ctx.fillStyle=c;const w=Math.max(2,z/9);
+   if(x===0||O[i-1]!==o)ctx.fillRect(X,Y,w,z);if(x===W-1||O[i+1]!==o)ctx.fillRect(X+z-w,Y,w,z);if(y===0||O[i-W]!==o)ctx.fillRect(X,Y,z,w);if(y===H-1||O[i+W]!==o)ctx.fillRect(X,Y+z-w,z,w)}
+  if(B[i]){if(z>=10){ctx.font=z*.62+'px serif';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillStyle='#000';ctx.fillText({base:'🏰',city:'🏙',mine:'⛏',tower:'🗼'}[B[i]],X+z/2,Y+z*.45)}else{ctx.fillStyle='#fff';ctx.fillRect(X+z*.3,Y+z*.3,z*.4,z*.4)}}
+  if(F[i]&&z>=10){ctx.font=z*.3+'px serif';ctx.fillText('🛡',X+z*.8,Y+z*.2)}
+  if(N[i]>0&&z>=9){ctx.fillStyle='#000c';ctx.beginPath();ctx.arc(X+z*.22,Y+z*.78,z*.22,0,7);ctx.fill();ctx.fillStyle='#fff';ctx.font='bold '+z*.28+'px sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(N[i],X+z*.22,Y+z*.78)}}
+ if(sel){ctx.strokeStyle='#fff';ctx.lineWidth=3;ctx.strokeRect(px(sel[0]),py(sel[1]),z,z)}
+ ctx.textAlign='center';ctx.textBaseline='middle';
+ if(z>=7){const fs=Math.min(17,Math.max(9,z*.72));ctx.font=`bold ${fs}px sans-serif`;ctx.lineWidth=3;ctx.strokeStyle='#000b';ctx.lineJoin='round';
+  WD.countries.forEach((c,q)=>{const m=WD.cent[q];if(!m)return;const X=px(m[0]+.5),Y=py(m[1]+.5);if(X<-90||Y<-20||X>cv.width+90||Y>cv.height+20)return;ctx.fillStyle='rgba(255,255,255,.92)';ctx.strokeText(c.n,X,Y);ctx.fillText(c.n,X,Y)})}
+ if(z>=9){const fs=Math.min(13,Math.max(8,z*.5));ctx.font=`bold ${fs}px sans-serif`;
+  WD.countries.forEach((c,q)=>{const X=px(c.cell[0]+.5),Y=py(c.cell[1]+.5);if(X<-90||Y<-20||X>cv.width+90||Y>cv.height+20)return;
+   const p=players.find(p=>p.c===q),nm=p?`${p.cap} (${p.name})`:c.cap;ctx.fillStyle=p?p.color:'#ffe9a8';ctx.strokeStyle='#000d';ctx.strokeText('★ '+nm,X,Y+z*.7);ctx.fillText('★ '+nm,X,Y+z*.7)})}
+ fxs.forEach(f=>{const u=t-f.t0,A=[px(f.from?f.from[0]+.5:0),py(f.from?f.from[1]+.5:0)],B2=[px(f.to[0]+.5),py(f.to[1]+.5)];
+  if(f.t==='b'){const k=u/700;ctx.strokeStyle=f.c;ctx.globalAlpha=1-k;ctx.lineWidth=3;ctx.beginPath();ctx.arc(B2[0],B2[1],z*(.3+k*1.1),0,7);ctx.stroke();ctx.globalAlpha=1;return}
+  const nk=f.t==='n',fl=nk?1600:1100;
+  if(u<fl){const k=u/fl;for(let j=0;j<10;j++){const kk=Math.max(0,k-j*.025),X=A[0]+(B2[0]-A[0])*kk,Y=A[1]+(B2[1]-A[1])*kk-Math.sin(kk*Math.PI)*Math.hypot(B2[0]-A[0],B2[1]-A[1])*.18;
+    ctx.fillStyle=`rgba(255,${180-j*15},60,${1-j*.1})`;ctx.beginPath();ctx.arc(X,Y,Math.max(2,(nk?z*.35:z*.22)-j*.6),0,7);ctx.fill()}return}
+  const e=u-fl,D=nk?2400:900,k=Math.min(1,e/D),R=z*(nk?3.2:1.9)*Math.sqrt(k);
+  const gr=ctx.createRadialGradient(B2[0],B2[1],0,B2[0],B2[1],Math.max(1,R));gr.addColorStop(0,`rgba(255,255,220,${1-k})`);gr.addColorStop(.35,`rgba(255,150,30,${.9*(1-k)})`);gr.addColorStop(1,`rgba(120,20,0,0)`);
+  ctx.fillStyle=gr;ctx.beginPath();ctx.arc(B2[0],B2[1],Math.max(1,R),0,7);ctx.fill();
+  if(nk){ctx.strokeStyle=`rgba(255,255,255,${1-k})`;ctx.lineWidth=4;ctx.beginPath();ctx.arc(B2[0],B2[1],R*1.25,0,7);ctx.stroke();
+   ctx.fillStyle=`rgba(60,40,30,${.7*(1-k)})`;ctx.beginPath();ctx.arc(B2[0],B2[1]-R*.7*k,R*.5,0,7);ctx.arc(B2[0]-R*.3,B2[1]-R*.45*k,R*.35,0,7);ctx.arc(B2[0]+R*.3,B2[1]-R*.45*k,R*.35,0,7);ctx.fill();
+   if(e<500){ctx.fillStyle=`rgba(255,255,255,${.85*(1-e/500)})`;ctx.fillRect(-20,-20,cv.width+40,cv.height+40)}}});
+ const vg=ctx.createRadialGradient(cv.width/2,cv.height/2,cv.height*.45,cv.width/2,cv.height/2,cv.width*.8);vg.addColorStop(0,'#0000');vg.addColorStop(1,'#0008');ctx.fillStyle=vg;ctx.fillRect(-20,-20,cv.width+40,cv.height+40)}
+requestAnimationFrame(draw);
+</script></body></html>
