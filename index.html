@@ -1,0 +1,104 @@
+<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>أراضي الحرب</title><script src="/socket.io/socket.io.js"></script>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#10150f;color:#eee;font-family:system-ui,Tahoma,sans-serif;overflow:hidden}
+#cv{position:fixed;inset:0;touch-action:none}.box{background:#1b2418ee;border:1px solid #3d4f36;border-radius:12px;padding:14px}
+#lobby{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:radial-gradient(#2c3d25,#0d110c)}
+#lobby .box{width:min(92vw,420px);display:flex;flex-direction:column;gap:10px}h1{margin:0;text-align:center;color:#e8c872}
+input,button{font:inherit;padding:9px;border-radius:8px;border:1px solid #4a5e42;background:#26331f;color:#fff}
+button{cursor:pointer}button:hover{background:#34462b}button.on{background:#8a6d1d;border-color:#e8c872}
+.row{display:flex;gap:6px;flex-wrap:wrap;align-items:center}.sw{width:28px;height:28px;border-radius:50%;cursor:pointer;border:3px solid transparent}.sw.on{border-color:#fff}
+#top{position:fixed;top:8px;left:8px;right:8px;display:flex;gap:10px;justify-content:space-between;flex-wrap:wrap;pointer-events:none}
+#top .box{pointer-events:auto;padding:8px 12px}#bot{position:fixed;bottom:8px;left:8px;right:8px;display:flex;justify-content:center}
+#bot .box{display:flex;gap:6px;flex-wrap:wrap;justify-content:center;max-width:100%}#toast{position:fixed;top:70px;left:50%;transform:translateX(-50%);background:#000a;padding:6px 14px;border-radius:20px;display:none}
+.pl{display:flex;align-items:center;gap:6px}.dot{width:12px;height:12px;border-radius:50%}small{opacity:.7}
+@media(max-width:700px){#top{font-size:12px;gap:4px}#top .box{padding:5px 8px}#bot button{padding:8px 7px;font-size:13px}#bar{gap:4px!important;padding:6px!important}#toast{top:auto;bottom:130px}}</style></head><body>
+<canvas id="cv"></canvas>
+<div id="lobby"><div class="box"><h1>⚔️ أراضي الحرب</h1>
+<div id="s1" style="display:flex;flex-direction:column;gap:10px"><input id="nm" placeholder="اسمك" maxlength="14">
+<div class="row" id="sws"></div><button id="mk">إنشاء غرفة جديدة</button>
+<div class="row"><input id="cd" placeholder="كود الغرفة" style="flex:1;text-transform:uppercase"><button id="jn">انضمام</button></div></div>
+<div id="s2" style="display:none;flex-direction:column;gap:10px"><div>كود الغرفة: <b id="rc" style="font-size:24px;letter-spacing:3px"></b> <button id="cp">نسخ الرابط</button></div>
+<div id="pls"></div><div class="row"><button id="rd">جاهز ✔</button><button id="st">ابدأ المباراة</button></div>
+<small>اللعب بالتناوب الحر لحظياً. أرسل الرابط لأصدقائك.</small></div></div></div>
+<div id="top" style="display:none"><div class="box" id="ph"></div><div class="box" id="rs"></div><div class="box" id="sc"></div></div>
+<div id="toast"></div>
+<div id="bot" style="display:none"><div class="box" id="bar"></div></div>
+<script>
+const COLORS=['#e03b3b','#3b82e0','#3bb85a','#e8a21a','#a64be0','#17b5b5'];
+const s=io(),$=id=>document.getElementById(id);let col=COLORS[0],S=null,sel=null,mode='sel',stance='adv',cam={x:0,y:0,z:26},inited=false;
+$('sws').innerHTML=COLORS.map(c=>`<div class="sw" style="background:${c}" data-c="${c}"></div>`).join('');
+const pick=c=>{col=c;document.querySelectorAll('.sw').forEach(e=>e.classList.toggle('on',e.dataset.c===c))};pick(col);
+document.querySelectorAll('.sw').forEach(e=>e.onclick=()=>pick(e.dataset.c));
+const q=new URLSearchParams(location.search).get('room');if(q)$('cd').value=q;
+const enter=r=>{if(r.err)return toast(r.err);$('s1').style.display='none';$('s2').style.display='flex';$('rc').textContent=r.code;history.replaceState(0,'','?room='+r.code)};
+$('mk').onclick=()=>s.emit('create',{name:$('nm').value,color:col},enter);
+$('jn').onclick=()=>s.emit('join',{code:$('cd').value,name:$('nm').value,color:col},enter);
+$('cp').onclick=()=>{navigator.clipboard.writeText(location.href);toast('تم نسخ الرابط')};
+$('rd').onclick=()=>s.emit('ready');$('st').onclick=()=>s.emit('start');
+s.on('msg',toast);function toast(m){const t=$('toast');t.textContent=m;t.style.display='block';clearTimeout(t.h);t.h=setTimeout(()=>t.style.display='none',2200)}
+s.on('state',d=>{S=d;
+ if(d.phase==='lobby'){$('pls').innerHTML=d.players.map((p,i)=>`<div class="pl"><span class="dot" style="background:${p.color}"></span>${p.name}${i==0?' 👑':''} ${p.ready?'✔':''}</div>`).join('');return}
+ $('lobby').style.display='none';$('top').style.display='flex';$('bot').style.display='flex';
+ if(!inited){inited=true;const k=d.O.indexOf(d.me);cam.x=(k%d.W)*cam.z-innerWidth/2;cam.y=Math.floor(k/d.W)*cam.z-innerHeight/2;buildBar()}
+ const m=d.players[d.me],mm=Math.floor(d.time/60),ss=String(d.time%60).padStart(2,'0');
+ $('ph').innerHTML=d.phase==='expand'?`🌱 مرحلة التوسع والبناء — ${mm}:${ss} ${d.me==0?'<button onclick="s.emit(\'skip\')">تخطي</button>':''}`:d.phase==='war'?`🔥 مرحلة الحرب الشاملة — ${mm}:${ss}`:`🏆 فاز: ${d.players[d.winner].name}`;
+ $('rs').innerHTML=`🌾 ${m.f} &nbsp; 🪵 ${m.w} &nbsp; 🪙 ${m.g}`;
+ const land=d.T.filter(t=>t!=3).length;
+ $('sc').innerHTML=d.players.map((p,i)=>`<div class="pl" style="${p.alive?'':'opacity:.4'}"><span class="dot" style="background:${p.color}"></span>${p.name}: ${Math.round(d.O.filter(o=>o==i).length/land*100)}%</div>`).join('');
+});
+const MODES=[['sel','👆 اختيار/تحريك'],['claim','🚩 استيلاء (10🌾)'],['farm','🌾 مزرعة'],['lumber','🪵 منشرة'],['mine','⛏ منجم'],['tower','🗼 برج'],['barracks','🏕 ثكنة']];
+const ST=[['adv','تقدم'],['flank','التفاف'],['raid','غارة'],['siege','حصار']];
+function buildBar(){$('bar').innerHTML=MODES.map(([k,l])=>`<button data-m="${k}">${l}</button>`).join('')+'|'+
+ ST.map(([k,l])=>`<button data-s="${k}">${l}</button>`).join('')+'|<button id="tr">🪖 تدريب (25🌾 10🪙)</button><button id="fo">🛡 تحصين/دفاع</button>';
+ $('bar').onclick=e=>{const b=e.target;if(b.dataset.m)mode=b.dataset.m;if(b.dataset.s)stance=b.dataset.s;
+  if(b.id=='tr'&&sel)s.emit('act',{type:'train',x:sel[0],y:sel[1]});if(b.id=='fo'&&sel)s.emit('act',{type:'fort',x:sel[0],y:sel[1]});
+  document.querySelectorAll('#bar button').forEach(x=>x.classList.toggle('on',x.dataset.m==mode||x.dataset.s==stance))};
+ $('bar').firstChild.click()}
+// ---- الكاميرا والإدخال
+const cv=$('cv'),ctx=cv.getContext('2d');function rs(){cv.width=innerWidth;cv.height=innerHeight}rs();onresize=rs;
+let drag=null;const ptr={};let pd=0;
+const zoomAt=(cx,cy,n)=>{n=Math.min(60,Math.max(12,n));const z=cam.z;cam.x=(cam.x+cx)/z*n-cx;cam.y=(cam.y+cy)/z*n-cy;cam.z=n};
+cv.onpointerdown=e=>{ptr[e.pointerId]=e;drag={x:e.clientX,y:e.clientY,cx:cam.x,cy:cam.y,m:0};pd=0};
+cv.onpointermove=e=>{if(!ptr[e.pointerId])return;ptr[e.pointerId]=e;const ids=Object.keys(ptr);
+ if(ids.length==2){const a=ptr[ids[0]],b=ptr[ids[1]],d=Math.hypot(a.clientX-b.clientX,a.clientY-b.clientY);
+  if(pd)zoomAt((a.clientX+b.clientX)/2,(a.clientY+b.clientY)/2,cam.z*d/pd);pd=d;if(drag)drag.m=99;return}
+ if(!drag)return;const dx=e.clientX-drag.x,dy=e.clientY-drag.y;drag.m=Math.max(drag.m,Math.abs(dx)+Math.abs(dy));cam.x=drag.cx-dx;cam.y=drag.cy-dy};
+cv.onpointerup=cv.onpointercancel=e=>{delete ptr[e.pointerId];if(drag&&drag.m<8&&!Object.keys(ptr).length)click(e.clientX,e.clientY);if(!Object.keys(ptr).length)drag=null;pd=0};
+cv.onwheel=e=>zoomAt(e.clientX,e.clientY,cam.z*(e.deltaY<0?1.1:.9));
+function click(px,py){if(!S||S.phase=='lobby')return;const x=Math.floor((px+cam.x)/cam.z),y=Math.floor((py+cam.y)/cam.z);
+ if(x<0||y<0||x>=S.W||y>=S.H)return;const i=y*S.W+x;
+ if(mode=='claim')return s.emit('act',{type:'claim',x,y});
+ if(mode!='sel')return s.emit('act',{type:'build',b:mode,x,y});
+ if(S.O[i]==S.me&&!(sel&&Math.abs(sel[0]-x)+Math.abs(sel[1]-y)==1)){sel=[x,y];return}
+ if(sel&&Math.abs(sel[0]-x)+Math.abs(sel[1]-y)==1){s.emit('act',{type:'move',x:sel[0],y:sel[1],tx:x,ty:y,s:stance});sel=null}else sel=null}
+// ---- الرسم الطبيعي
+const hs=(x,y,k=0)=>{let h=(x*73856093^y*19349663^k*83492791)>>>0;h=(h^h>>>13)*1274126177>>>0;return(h%1000)/1000};
+function draw(t){requestAnimationFrame(draw);if(!S||S.phase=='lobby')return;const z=cam.z,{W,H,T,O,B,N,F,players}=S;
+ ctx.fillStyle='#0d1a2a';ctx.fillRect(0,0,cv.width,cv.height);
+ const x0=Math.max(0,Math.floor(cam.x/z)),y0=Math.max(0,Math.floor(cam.y/z)),x1=Math.min(W,Math.ceil((cam.x+cv.width)/z)),y1=Math.min(H,Math.ceil((cam.y+cv.height)/z));
+ const px=x=>x*z-cam.x,py=y=>y*z-cam.y;
+ for(let y=y0;y<y1;y++)for(let x=x0;x<x1;x++){const i=y*W+x,tt=T[i],v=hs(x,y),X=px(x),Y=py(y);
+  if(tt==3){const l=38+v*8+Math.sin(t/700+x*.8+y*.6)*5;ctx.fillStyle=`hsl(206,55%,${l}%)`}
+  else if(tt==2)ctx.fillStyle=`hsl(35,8%,${46+v*10}%)`;else if(tt==1)ctx.fillStyle=`hsl(110,38%,${27+v*6}%)`;else ctx.fillStyle=`hsl(${80+v*18},38%,${40+v*7}%)`;
+  ctx.fillRect(X,Y,z+1,z+1);
+  if(tt==0&&v>.6){ctx.fillStyle='#0002';ctx.fillRect(X+hs(x,y,1)*z,Y+hs(x,y,2)*z,2,2)}
+  if(tt==3&&T[i-1]!=3&&x>0){ctx.fillStyle='#fff3';ctx.fillRect(X,Y,3,z)}}
+ for(let y=y0;y<y1;y++)for(let x=x0;x<x1;x++){const i=y*W+x,tt=T[i],X=px(x),Y=py(y);
+  if(tt==1)for(let k=0;k<3;k++){const cx=X+(.2+hs(x,y,k+3)*.6)*z,cy=Y+(.25+hs(x,y,k+6)*.55)*z,r=z*.2;
+   ctx.fillStyle='#0004';ctx.beginPath();ctx.ellipse(cx+r*.5,cy+r*.6,r,r*.6,0,0,7);ctx.fill();
+   ctx.fillStyle='#1f5a24';ctx.beginPath();ctx.arc(cx,cy,r,0,7);ctx.fill();ctx.fillStyle='#2f7d33';ctx.beginPath();ctx.arc(cx-r*.25,cy-r*.25,r*.6,0,7);ctx.fill()}
+  if(tt==2){ctx.fillStyle='#0004';ctx.beginPath();ctx.moveTo(X+z*.1,Y+z*.9);ctx.lineTo(X+z*.55,Y+z*.2);ctx.lineTo(X+z*.95,Y+z*.9);ctx.fill();
+   ctx.fillStyle='#b9b4a8';ctx.beginPath();ctx.moveTo(X+z*.1,Y+z*.85);ctx.lineTo(X+z*.5,Y+z*.15);ctx.lineTo(X+z*.5,Y+z*.85);ctx.fill();
+   ctx.fillStyle='#7d786d';ctx.beginPath();ctx.moveTo(X+z*.5,Y+z*.15);ctx.lineTo(X+z*.9,Y+z*.85);ctx.lineTo(X+z*.5,Y+z*.85);ctx.fill();
+   ctx.fillStyle='#fff';ctx.beginPath();ctx.moveTo(X+z*.5,Y+z*.15);ctx.lineTo(X+z*.4,Y+z*.35);ctx.lineTo(X+z*.6,Y+z*.35);ctx.fill()}
+  const o=O[i];if(o>=0){const c=players[o].color;ctx.fillStyle=c+'33';ctx.fillRect(X,Y,z,z);ctx.fillStyle=c;
+   if(x==0||O[i-1]!=o)ctx.fillRect(X,Y,2,z);if(x==W-1||O[i+1]!=o)ctx.fillRect(X+z-2,Y,2,z);
+   if(y==0||O[i-W]!=o)ctx.fillRect(X,Y,z,2);if(y==H-1||O[i+W]!=o)ctx.fillRect(X,Y+z-2,z,2)}
+  if(B[i]){ctx.font=z*.55+'px serif';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText({base:'🏰',farm:'🌾',lumber:'🪵',mine:'⛏',tower:'🗼',barracks:'🏕'}[B[i]],X+z/2,Y+z*.45)}
+  if(F[i]){ctx.fillStyle='#fff';ctx.font=z*.3+'px serif';ctx.fillText('🛡',X+z*.8,Y+z*.2)}
+  if(N[i]>0){ctx.fillStyle='#000c';ctx.beginPath();ctx.arc(X+z*.2,Y+z*.8,z*.2,0,7);ctx.fill();ctx.fillStyle='#fff';ctx.font='bold '+z*.26+'px sans-serif';ctx.fillText(N[i],X+z*.2,Y+z*.8)}}
+ if(sel){ctx.strokeStyle='#fff';ctx.lineWidth=3;ctx.strokeRect(px(sel[0]),py(sel[1]),z,z)}
+ const g=ctx.createRadialGradient(cv.width/2,cv.height/2,cv.height*.4,cv.width/2,cv.height/2,cv.width*.75);g.addColorStop(0,'#0000');g.addColorStop(1,'#000a');ctx.fillStyle=g;ctx.fillRect(0,0,cv.width,cv.height)}
+requestAnimationFrame(draw);
+</script></body></html>
